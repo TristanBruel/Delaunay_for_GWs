@@ -140,7 +140,7 @@ def p_m1(m1, alpha_1, alpha_2, m_break, m1_low, m1_high, mu_1, sigma_1, mu_2, si
 
     if norm:
 
-        m1_grid=np.linspce(m1_low,m1_high,1000)
+        m1_grid=np.linspace(m1_low,m1_high,1000)
 
         norm_1_grid = gaussian_truncated(m1, mu_1, sigma_1, mhigh = m1_high, mlow=m1_low)
         norm_2_grid = gaussian_truncated(m1, mu_2, sigma_2, mhigh = m1_high, mlow=m1_low)
