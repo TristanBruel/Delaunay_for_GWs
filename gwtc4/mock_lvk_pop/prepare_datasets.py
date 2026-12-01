@@ -13,8 +13,7 @@ import os
 thetas_draw=utils.draw_thetas(10000)
 kde_theta=gaussian_kde(thetas_draw,bw_method='scott')
 
-seeds=[1]
-#seeds=[1,2,3,4,5]
+seeds=[1,2,3]
 
 
 no_selection=0
