@@ -382,7 +382,7 @@ if __name__ == "__main__":
     parser.add_argument("--sigma", dest='sigma_det', help="Exponential parameter of the detection probability", type=float, default=3)
     # Events and samples
     parser.add_argument("--events", dest='Nevents', help="Number of events", type=int, default=1_000)
-    parser.add_argument("--samples", dest='Nsamples', help="Number of samples per event", type=int, default=10_000)
+    parser.add_argument("--samples", dest='Nsamples', help="Number of samples per event", type=int, default=3_000)
     # Injections
     parser.add_argument("--injections", dest='Ninjections', help="Number of injections", type=int, default=1_000_000)
     # Show the plots

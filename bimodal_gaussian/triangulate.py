@@ -24,7 +24,7 @@ from eryn.moves import DistributionGenerateRJ, StretchMove, GaussianMove
 from eryn.state import State
 
 from local_utils.moves import BinGaussRelMove
-from likelihoods import SquareLogLikelihood
+from likelihoods import TwoDDelaunay
 from generate_events import p_det
 
 
@@ -151,7 +151,7 @@ if __name__ == "__main__":
     parser.add_argument("--sigma", dest='sigma_det', help="Exponential parameter of the detection probability", type=float, default=3)
     # Events and samples
     parser.add_argument("--events", dest='Nevents', help="Number of events", type=int, default=1_000)
-    parser.add_argument("--samples", dest='Nsamples', help="Number of samples per event", type=int, default=10_000)
+    parser.add_argument("--samples", dest='Nsamples', help="Number of samples per event", type=int, default=3_000)
     # Initial Delaunay
     parser.add_argument("--start", dest='Nstart', help="Number of vertices in initial Delaunay", type=int, default=10)
     # Prior range
@@ -209,7 +209,7 @@ if __name__ == "__main__":
         print('WARNING: Some samples are outside the box.')
 
     # Set likelihood
-    log_like_fn = SquareLogLikelihood(
+    log_like_fn = TwoDDelaunay(
             events=samples,
             events_log_prior=event_logpriors,
             num_events=len(samples)//args.Nsamples,
@@ -268,7 +268,7 @@ if __name__ == "__main__":
                 init_proposal = {
                     "tri": np.c_[
                         make_valid_delaunay(
-                            barycenters[:, (0,2)],
+                            event_barycenters,
                             start_with_this_many,
                             log_like_fn.corners,
                         ),
@@ -404,7 +404,7 @@ if __name__ == "__main__":
                 traceback.print_exc()
                 raise
 
-            state_0 = backend_file + "_state_0"
+        state_0 = backend_file + "_state_0"
         if os.path.isfile(state_0):
             print("Reusing state 0")
             with open(state_0, "rb") as f:
