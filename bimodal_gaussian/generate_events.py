@@ -261,13 +261,13 @@ def sample_events(pop, Nevents, Nsamples, p_det, outfile_events, outfile_samples
         print('Generating samples.')
         events = pop.rvs(size=Nevents)
         observed_events = events[np.random.random(events.shape[0]) < p_det(events)]
-        np.savetxt(outfile_events, observed_events)
+        np.savetxt(outfile_events, observed_events, header='x # y')
         # For now we set the distribution of errors as a 2D gaussian
         distro_errors = stats.multivariate_normal(np.zeros(2), 1e-2*np.eye(2))
         #samples = np.repeat(observed_events, Nsamples, axis=0) + distro_errors.rvs(size=observed_events.shape[0]*Nsamples)
         shifted = observed_events + distro_errors.rvs(size=observed_events.shape[0])
         samples = np.repeat(shifted, Nsamples, axis=0) + distro_errors.rvs(size=shifted.shape[0]*Nsamples)
-        np.savetxt(outfile_samples, samples)
+        np.savetxt(outfile_samples, samples, header='x # y')
     print('Number of detected events:', len(observed_events))
     return observed_events, samples
 
@@ -324,6 +324,37 @@ def plot_samples(observed_events, samples, outfile):
     return fig
 
 
+def make_injections(Ninjections, observed_events, pdet, outfile_injections):
+    """
+    """
+    if os.path.exists(outfile_injections):
+        print('Loading observed injections from:', outfile_injections)
+        detected_injections = np.loadtxt(outfile_injections, usecols=(0,1))
+        injection_priors = np.loadtxt(outfile_injections, usecols=2)
+    else:
+        print('Generating injections.')
+        dX = 1.5 * (observed_events[:, 0].max() - observed_events[:, 0].min())
+        dY = 1.5 * (observed_events[:, 1].max() - observed_events[:, 1].min())
+        all_injection_events = stats.uniform(
+                loc=[
+                    observed_events[:, 0].mean() - dX / 2.0,
+                    observed_events[:, 1].mean() - dY / 2.0,
+                    ],
+                    scale=[dX, dY],
+                ).rvs(size=(Ninjections, 2))
+        detected_injections = all_injection_events[np.random.random(Ninjections) < pdet(all_injection_events)]
+        injection_priors = np.ones(detected_injections.shape[0]) / (dX * dY)
+        np.savetxt(outfile_injections, np.vstack([detected_injections.T, injection_priors]).T, 
+                   header='Total number of injections: %i\n' %Ninjections
+                         +'Number of detected injections: %i\n' %len(detected_injections)
+                         +'x # y # prior'
+                   )
+
+    print('Number of detected injections:', len(detected_injections))
+
+    return detected_injections, injection_priors
+
+
 ##################################################################
 ### Run it!
 ### 
@@ -331,10 +362,13 @@ def plot_samples(observed_events, samples, outfile):
 if __name__ == "__main__":
 
     work_dir = './'
+    data_dir = os.path.join(work_dir,'data')
     plot_dir = os.path.join(work_dir,'plots')
 
     # Define command line options
     parser = argparse.ArgumentParser()
+    # Set random seed
+    parser.add_argument("--seed", dest='seed', help='Random seed', type=int, default=0)
     # Set 'astro' population
     parser.add_argument("--mu1", dest='mu1', help="Mean of first distribution", default=np.array([-5,0]))
     parser.add_argument("--cov1", dest='cov1', help="Covariance matrix of first distribution", 
@@ -349,11 +383,15 @@ if __name__ == "__main__":
     # Events and samples
     parser.add_argument("--events", dest='Nevents', help="Number of events", type=int, default=1_000)
     parser.add_argument("--samples", dest='Nsamples', help="Number of samples per event", type=int, default=10_000)
+    # Injections
+    parser.add_argument("--injections", dest='Ninjections', help="Number of injections", type=int, default=1_000_000)
     # Show the plots
     parser.add_argument("-p", dest='show_plots', action='store_true', help="Show plots")
     # Plot pdf as 3D distribution
     parser.add_argument("--3D", dest='plot3d', action='store_true', help="Plot pdf in 3D")
     args = parser.parse_args()
+
+    np.random.seed(args.seed)
 
     # Generate 'astro' pop
     pop = generate_pop(args.mu1,args.cov1,args.mu2,args.cov2)
@@ -361,12 +399,20 @@ if __name__ == "__main__":
     # Sample observable events
     pdet = lambda events: p_det(events, sigma=args.sigma_det)
     filename = 'observed_events.txt'
-    outfile_events = os.path.join(work_dir,filename)
+    outfile_events = os.path.join(data_dir,filename)
     filename = 'samples.txt'
-    outfile_samples = os.path.join(work_dir,filename)
+    outfile_samples = os.path.join(data_dir,filename)
     observed_events, samples = sample_events(pop, args.Nevents, args.Nsamples, pdet, 
             outfile_events, outfile_samples,
             )
+
+    # Simulate injections
+    filename = 'detected_injections.txt'
+    outfile_injections = os.path.join(data_dir,filename)
+    pdet = lambda events: p_det(events, sigma=args.sigma_det)
+    detected_injections, injection_priors = make_injections(args.Ninjections, samples, pdet=pdet,
+                                                            outfile_injections=outfile_injections,
+                                                            )
 
     if args.show_plots:
         # Plot astro pop

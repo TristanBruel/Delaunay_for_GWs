@@ -1,5 +1,3 @@
 __pycache__/
-bimodal_gaussian/*.txt
-bimodal_gaussian/backend*
 trimodal_gaussian/*.txt
 trimodal_gaussian/backend*
