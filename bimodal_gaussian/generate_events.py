@@ -7,6 +7,8 @@ import os
 import argparse
 
 from scipy import stats
+from scipy.stats import gaussian_kde
+
 
 
 class MixtureModel:
@@ -113,7 +115,7 @@ def plot_pdf(pop, plot3d=False, outfile=None):
 
     #####################################
     # Plotting parameters
-    fs = 12
+    fs = 10
     lw = 1.4
     plt.rcParams['font.size']=fs
     plt.rcParams['font.family']='serif'
@@ -126,43 +128,69 @@ def plot_pdf(pop, plot3d=False, outfile=None):
     plt.rcParams['ytick.labelsize']=fs
     plt.rcParams['legend.fontsize']=.9*fs
 
-    cmap = plt.get_cmap('viridis')
-
     if plot3d:
     # 3D plot
-        fig = plt.figure(figsize=(6,6))
+        fig = plt.figure(figsize=(3.,3.))
         ax = plt.axes(projection='3d')
     else:
     # 2D plot
-        fig, ax = plt.subplots(1, 1, figsize=(6,6))
+        fig, ax = plt.subplots(1, 1, figsize=(3.,3.))
 
     xgrid = np.linspace(-10,10,201)
     ygrid = np.linspace(-10,10,201)
+    dx = xgrid[1]-xgrid[0]
+    dy = ygrid[1]-ygrid[0]
     X, Y = np.meshgrid(xgrid, ygrid)
     pdf = pop.pdf(np.array([X.flatten(),Y.flatten()]).T)
     pdf = pdf.reshape(X.shape)
+    #print(np.log(pdf).min(),np.log(pdf).max())
+    #print(np.sum(pdf) *dx *dy)
+
+    cmap = plt.get_cmap('viridis')
+    #norm = mpl.colors.Normalize(vmin=0., vmax=0.08)
+    norm = mpl.colors.Normalize(vmin=-20, vmax=-2)
+    pdf[np.log(pdf)<-20] = np.exp(-20)
     
     if plot3d:
-        surf = ax.plot_surface(X, Y, pdf, 
-                               rstride=1, cstride=1, cmap=cmap, edgecolor='none',
+        surf = ax.plot_surface(X, Y, np.log(pdf), 
+                               rstride=1, cstride=1, 
+                               cmap=cmap, edgecolor='none',
                                )
+        ax.set_xlabel(r'x')
+        ax.set_xlim(-10,10)
+        ax.set_ylabel(r'y')
+        ax.set_ylim(-10,10)
+        ax.set_title(r"`Astro' Population")
         ax.set_zticks([])
         cbar = fig.colorbar(surf, shrink=0.5)
-        cbar.set_label(r'pdf')
+        cbar.set_label(r'log(pdf)')
+        #cbar.set_ticks(np.linspace(0,0.08,9))
+        cbar.set_ticks(np.linspace(-20,-2,7))
+        cbar.ax.tick_params(labelsize=0.8*fs)
     else:
-        ax.contourf(X, Y, pdf,
-                    cmap=cmap,
-                    levels=100,
-                   )
-        ax.contour(X, Y, pdf, colors='k')
+        cs = ax.contourf(X, Y, np.log(pdf),
+                         cmap=cmap,
+                         norm=norm,
+                         #levels=np.linspace(0.,0.08,81),
+                         levels=np.linspace(-20,-2,91),
+                         )
+        cs.set_edgecolor("face")
+        #ax.contour(X, Y, pdf, colors='k')
+        ax.set_xlabel(r'x')
+        ax.set_xlim(-10,10)
+        ax.set_ylabel(r'y')
+        ax.set_ylim(-10,10)
+        ax.set_title(r"`Astro' Population")
+        ax.set_box_aspect(1)
+        cbar = fig.colorbar(cs, ax=ax, fraction=0.045)
+        cbar.set_label(r'log(pdf)')
+        #cbar.set_ticks(np.linspace(0,0.08,9))
+        cbar.set_ticks(np.linspace(-20,-2,7))
+        cbar.ax.tick_params(labelsize=0.8*fs)
 
-    ax.set_xlabel(r'x')
-    ax.set_xlim(-10,10)
-    ax.set_ylabel(r'y')
-    ax.set_ylim(-10,10)
-    ax.set_title(r"`Astro' Population")
 
     plt.savefig(outfile, bbox_inches='tight', dpi=1200)
+    plt.savefig(outfile.replace('png','pdf'), format='pdf', bbox_inches='tight')
 
     return fig
 
@@ -178,7 +206,7 @@ def plot_pdet(pdet, plot3d=False, outfile=None):
 
     #####################################
     # Plotting parameters
-    fs = 12
+    fs = 10
     lw = 1.4
     plt.rcParams['font.size']=fs
     plt.rcParams['font.family']='serif'
@@ -191,44 +219,66 @@ def plot_pdet(pdet, plot3d=False, outfile=None):
     plt.rcParams['ytick.labelsize']=fs
     plt.rcParams['legend.fontsize']=.9*fs
 
-    cmap = plt.get_cmap('viridis')
 
     if plot3d:
     # 3D plot
-        fig = plt.figure(figsize=(6,6))
+        fig = plt.figure(figsize=(3.,3.))
         ax = plt.axes(projection='3d')
     else:
     # 2D plot
-        fig, ax = plt.subplots(1, 1, figsize=(6,6))
+        fig, ax = plt.subplots(1, 1, figsize=(3.,3.))
 
     xgrid = np.linspace(-10,10,201)
     ygrid = np.linspace(-10,10,201)
     X, Y = np.meshgrid(xgrid, ygrid)
     data = pdet(np.array([X.flatten(),Y.flatten()]).T)
     data = data.reshape(X.shape)
+    #print(np.log(data).min(),np.log(data).max())
+
+    cmap = plt.get_cmap('viridis')
+    #norm = mpl.colors.Normalize(vmin=0., vmax=1.)
+    norm = mpl.colors.Normalize(vmin=-5, vmax=0.)
 
     if plot3d:
-        surf = ax.plot_surface(X, Y, data,
-                               rstride=1, cstride=1, cmap=cmap, edgecolor='none',
+        surf = ax.plot_surface(X, Y, np.log(data),
+                               rstride=1, cstride=1, 
+                               cmap=cmap, edgecolor='none',
                                )
+        ax.set_xlabel(r'x')
+        ax.set_xlim(-10,10)
+        ax.set_ylabel(r'y')
+        ax.set_ylim(-10,10)
         ax.set_zticks([])
+        ax.set_title(r'Detection probability')
         cbar = fig.colorbar(surf, shrink=0.5)
-        cbar.set_label(r'pdf')
+        cbar.set_label(r'log(pdet)')
+        #cbar.set_ticks(np.linspace(0.,1.,11))
+        cbar.set_ticks(np.linspace(-5.,0.,6))
+        cbar.ax.tick_params(labelsize=0.8*fs)
     else:
-        ax.contourf(X, Y, data,
-                    cmap=cmap,
-                    levels=100,
-                   )
-        ax.contour(X, Y, data, colors='k')
+        cs = ax.contourf(X, Y, np.log(data),
+                         cmap=cmap,
+                         norm=norm,
+                         #levels=np.linspace(0.,1.,101),
+                         levels=np.linspace(-5,0.,91),
+                         )
+        cs.set_edgecolor("face")
+        #ax.contour(X, Y, data, colors='k')
+        ax.set_xlabel(r'x')
+        ax.set_xlim(-10,10)
+        ax.set_ylabel(r'y')
+        ax.set_ylim(-10,10)
+        ax.set_title(r'Detection probability')
+        ax.set_box_aspect(1)
+        cbar = fig.colorbar(cs, ax=ax, fraction=0.045)
+        cbar.set_label(r'log(pdet)')
+        #cbar.set_ticks(np.linspace(0.,1.,11))
+        cbar.set_ticks(np.linspace(-5.,0.,6))
+        cbar.ax.tick_params(labelsize=0.8*fs)
 
-
-    ax.set_xlabel(r'x')
-    ax.set_xlim(-10,10)
-    ax.set_ylabel(r'y')
-    ax.set_ylim(-10,10)
-    ax.set_title(r'Detection probability')
 
     plt.savefig(outfile, bbox_inches='tight', dpi=1200)
+    plt.savefig(outfile.replace('png','pdf'), format='pdf', bbox_inches='tight')
 
     return fig
 
@@ -272,6 +322,23 @@ def sample_events(pop, Nevents, Nsamples, p_det, outfile_events, outfile_samples
     return observed_events, samples
 
 
+# Function to compute and evaluate KDE over 2d space
+def eval_kde(x, y, nbins=(100, 99), probs=(0.95,0.5)):
+    # Create 2D KDE over provided samples
+    kde = gaussian_kde(np.array([x, y]))
+    xbins = np.linspace(np.min(x) - 0.1, np.max(x) + 0.1, nbins[0])
+    ybins = np.linspace(np.min(y) - 0.1, np.max(y) + 0.1, nbins[1])
+    X, Y = np.meshgrid(xbins, ybins)
+    # Evaluate KDE over gridded X and Y values
+    heights = kde(np.array([X.reshape(-1), Y.reshape(-1)]))
+    # Compute contour level enclosing highest credible probability region
+    # First, reshape `heights` into a 1D array of decreasing values
+    heights_1d = np.sort(heights.reshape(-1))[::-1]
+    # Next, find the height within which lies the posterior probability
+    cs = [np.interp(p, np.cumsum(heights_1d)/np.sum(heights_1d), heights_1d) for p in probs]
+    return xbins, ybins, heights.reshape(ybins.size, xbins.size), cs
+
+
 def plot_samples(observed_events, samples, outfile):
     """
     Plot events.
@@ -285,7 +352,7 @@ def plot_samples(observed_events, samples, outfile):
 
     #####################################
     # Plotting parameters
-    fs = 12
+    fs = 10
     lw = 1.4
     plt.rcParams['font.size']=fs
     plt.rcParams['font.family']='serif'
@@ -300,10 +367,10 @@ def plot_samples(observed_events, samples, outfile):
 
     cmap = plt.get_cmap('viridis')
 
-    fig, ax = plt.subplots(1, 1, figsize=(6,6))
+    fig, ax = plt.subplots(1, 1, figsize=(2.5,2.5))
 
     ax.scatter(observed_events[:,0], observed_events[:,1],
-            marker='.', s=2**2, c='r', zorder=100,
+            marker='.', s=3**2, c='r', zorder=100,
             label='Observed events (real)',
             )
 
@@ -311,6 +378,10 @@ def plot_samples(observed_events, samples, outfile):
             marker='*', s=7**2, c='k',
             label='Samples (barycenters)',
             )
+    #for k in range(observed_events.shape[0]):
+    #    samples_events_k = samples[k*Nsamples:(k+1)*Nsamples]
+    #    xbins, ybins, h, c = eval_kde(samples_events_k[:,0], samples_events_k[:,1])
+    #    ax.contour(xbins, ybins, h, colors='k', levels=[*c, np.inf])
 
     ax.set_xlabel(r'x')
     ax.set_xlim(-10,10)
@@ -320,6 +391,7 @@ def plot_samples(observed_events, samples, outfile):
     ax.legend(loc='upper right')
 
     plt.savefig(outfile, bbox_inches='tight', dpi=1200)
+    plt.savefig(outfile.replace('png','pdf'), format='pdf', bbox_inches='tight')
 
     return fig
 

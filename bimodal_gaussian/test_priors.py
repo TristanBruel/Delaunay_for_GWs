@@ -33,7 +33,7 @@ def make_some_checks(astro_pop, prior, Nevents, plot_dir='./'):
     """
     #####################################
     # Plotting parameters
-    fs = 12
+    fs = 10
     lw = 1.4
     plt.rcParams['font.size']=fs
     plt.rcParams['font.family']='serif'
@@ -47,21 +47,22 @@ def make_some_checks(astro_pop, prior, Nevents, plot_dir='./'):
     plt.rcParams['legend.fontsize']=.9*fs
 
 
-    xgrid = np.linspace(-10,10,100)
-    ygrid = np.linspace(-10,10,101)
+    xgrid = np.linspace(-10,10,200)
+    ygrid = np.linspace(-10,10,201)
     X, Y = np.meshgrid(xgrid, ygrid)
     grid = np.c_[X.ravel(), Y.ravel()]
     dx = xgrid[1] - xgrid[0]
     dy = ygrid[1] - ygrid[0]
 
     ## Prior rate ##
-    d2N_prior = np.zeros((len(prior), xgrid.shape[0], ygrid.shape[0]))
+    d2N_prior = np.zeros((len(prior), grid.shape[0]))
     print('Computing prior rates over a grid...')
     for ind in trange(len(prior)):
         this_delo = delaunaytor.CPUDelaunayInterpolator()
         this_delo.triangulate(prior[ind])
-        log_rate = this_delo.interpolate(grid).reshape(xgrid.shape[0], ygrid.shape[0])
+        log_rate = this_delo.interpolate(grid)
         d2N_prior[ind] = np.exp(log_rate)
+    d2N_prior = d2N_prior.reshape(len(prior), ygrid.shape[0], xgrid.shape[0])
     estimated_num_events = np.sum(d2N_prior, axis=(1,2)) *dx *dy
     
     ## Plot number of events from prior triangulations ##
@@ -79,12 +80,12 @@ def make_some_checks(astro_pop, prior, Nevents, plot_dir='./'):
     ax.set_box_aspect(1)
 
     filename = os.path.join(plot_dir, 'prior_Nevents.png')
-    plt.savefig(filename, bbox_inches='tight', dpi=1200)
+    #plt.savefig(filename, bbox_inches='tight', dpi=1200)
 
     
     ## Plot marginal distributions ##
-    log10_dNdx_prior = np.log10(np.sum(d2N_prior, axis=2) *dy)
-    log10_dNdy_prior = np.log10(np.sum(d2N_prior, axis=1) *dx)
+    log10_dNdx_prior = np.log10(np.sum(d2N_prior, axis=1) *dy)
+    log10_dNdy_prior = np.log10(np.sum(d2N_prior, axis=2) *dx)
 
     ## Compute `astro' rate
     pdf = astro_pop.pdf(grid)
@@ -136,7 +137,7 @@ def make_some_checks(astro_pop, prior, Nevents, plot_dir='./'):
         ax.set_box_aspect(1)
 
         filename = os.path.join(plot_dir, 'prior_dNd%s.png' %(['x','y'][n]))
-        plt.savefig(filename, bbox_inches='tight', dpi=1200)
+        #plt.savefig(filename, bbox_inches='tight', dpi=1200)
 
 
 
@@ -148,6 +149,7 @@ def make_some_checks(astro_pop, prior, Nevents, plot_dir='./'):
 if __name__ == "__main__":
 
     work_dir = './'
+    data_dir = os.path.join(work_dir,'data')
     plot_dir = os.path.join(work_dir,'plots')
 
     # Define command line options
@@ -166,24 +168,33 @@ if __name__ == "__main__":
     # Prior range
     parser.add_argument("--wmin", dest='wmin', help="Lower range of the uniform distribution for the weights of vertices", type=int, default=-30)
     parser.add_argument("--wmax", dest='wmax', help="Upper range of the uniform distribution for the weights of vertices", type=int, default=10)
+    # Number of triangulations to samples from priors
+    parser.add_argument("--priors", dest='Npriors', help="Number of prior triangulations", type=int, default=1_000)
     # Show the plots
     parser.add_argument("-p", dest='show_plots', action='store_true', help="Show plots")
     args = parser.parse_args()
 
+    xmin, xmax, ymin, ymax = -10, 10, -10, 10
+    corners = np.array([
+        [xmin,ymin],
+        [xmin,ymax],
+        [xmax,ymin],
+        [xmax,ymax]
+    ])
 
-    corners = np.array([[-10,-10],[-10,10],[10,-10],[10,10]])
     # Some properties of the delaunay sampling scheme
-    branch_names = ["tri", "corners"]
-    ndims = {"tri": 3, "corners": 4}
-    nleaves_min = {"tri": 4, "corners": 1}
-    nleaves_max = {"tri": 40, "corners": 1}
+    branch_names = ["tri", "corner_w"]
+    ndims = dict(zip(branch_names, [3, 4]))
+    nleaves_min = dict(zip(branch_names, [4, 1]))
+    nleaves_max = dict(zip(branch_names, [100, 1]))
 
     # Load triangulations from prior
-    priors = set_uniform_priors(corners, ndims, weight_min=args.wmin, weight_max=args.wmax)
+    priors = set_uniform_priors(corners, w_min=args.wmin, w_max=args.wmax)
     filename = 'prior_triangulations.npy'
-    if not os.path.exists(filename):
+    outfile_prior = os.path.join(data_dir, filename)
+    if not os.path.exists(outfile_prior):
         print('Computing prior triangulations')
-        triangulations_prior = np.zeros(100, dtype='object')
+        triangulations_prior = np.zeros(args.Npriors, dtype='object')
         for t in trange(len(triangulations_prior)):
             Nstart = np.random.randint(nleaves_min['tri'], nleaves_max['tri'])
             test = make_delaunay(num_vertices=Nstart, corners=corners)
@@ -193,11 +204,11 @@ if __name__ == "__main__":
                             [priors[branch][dim_indx].rvs() for dim_indx in range(ndims[branch])]).squeeze()
                         for branch in priors if branch != "tri"
                         }
-            triangulations_prior[t] = np.vstack([init_proposal['tri'],np.c_[corners,init_proposal['corners'].T]])
-        np.save(filename, triangulations_prior)
+            triangulations_prior[t] = np.vstack([init_proposal['tri'],np.c_[corners,init_proposal['corner_w'].T]])
+        np.save(outfile_prior, triangulations_prior)
     else:
-        print('Loading prior triangulations from', filename)
-        triangulations_prior = np.load(filename, allow_pickle=True)
+        print('Loading prior triangulations from', outfile_prior)
+        triangulations_prior = np.load(outfile_prior, allow_pickle=True)
 
     astro_pop = generate_pop(args.mu1,args.cov1,args.mu2,args.cov2)
     make_some_checks(astro_pop=astro_pop, prior=triangulations_prior, Nevents=args.Nevents, plot_dir=plot_dir)
