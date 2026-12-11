@@ -160,10 +160,10 @@ def plot_pdf(pop, plot3d=False, outfile=None):
         ax.set_xlim(-10,10)
         ax.set_ylabel(r'y')
         ax.set_ylim(-10,10)
-        ax.set_title(r"`Astro' Population")
+        ax.set_title(r"`Astro' population")
         ax.set_zticks([])
         cbar = fig.colorbar(surf, shrink=0.5)
-        cbar.set_label(r'log(pdf)')
+        cbar.set_label(r'ln(pdf)')
         #cbar.set_ticks(np.linspace(0,0.08,9))
         cbar.set_ticks(np.linspace(-20,-2,7))
         cbar.ax.tick_params(labelsize=0.8*fs)
@@ -180,16 +180,16 @@ def plot_pdf(pop, plot3d=False, outfile=None):
         ax.set_xlim(-10,10)
         ax.set_ylabel(r'y')
         ax.set_ylim(-10,10)
-        ax.set_title(r"`Astro' Population")
+        ax.set_title(r"`Astro' population")
         ax.set_box_aspect(1)
         cbar = fig.colorbar(cs, ax=ax, fraction=0.045)
-        cbar.set_label(r'log(pdf)')
+        cbar.set_label(r'ln(pdf)')
         #cbar.set_ticks(np.linspace(0,0.08,9))
         cbar.set_ticks(np.linspace(-20,-2,7))
         cbar.ax.tick_params(labelsize=0.8*fs)
 
 
-    plt.savefig(outfile, bbox_inches='tight', dpi=1200)
+    #plt.savefig(outfile, bbox_inches='tight', dpi=1200)
     plt.savefig(outfile.replace('png','pdf'), format='pdf', bbox_inches='tight')
 
     return fig
@@ -251,7 +251,7 @@ def plot_pdet(pdet, plot3d=False, outfile=None):
         ax.set_zticks([])
         ax.set_title(r'Detection probability')
         cbar = fig.colorbar(surf, shrink=0.5)
-        cbar.set_label(r'log(pdet)')
+        cbar.set_label(r'ln(pdet)')
         #cbar.set_ticks(np.linspace(0.,1.,11))
         cbar.set_ticks(np.linspace(-5.,0.,6))
         cbar.ax.tick_params(labelsize=0.8*fs)
@@ -271,13 +271,13 @@ def plot_pdet(pdet, plot3d=False, outfile=None):
         ax.set_title(r'Detection probability')
         ax.set_box_aspect(1)
         cbar = fig.colorbar(cs, ax=ax, fraction=0.045)
-        cbar.set_label(r'log(pdet)')
+        cbar.set_label(r'ln(pdet)')
         #cbar.set_ticks(np.linspace(0.,1.,11))
         cbar.set_ticks(np.linspace(-5.,0.,6))
         cbar.ax.tick_params(labelsize=0.8*fs)
 
 
-    plt.savefig(outfile, bbox_inches='tight', dpi=1200)
+    #plt.savefig(outfile, bbox_inches='tight', dpi=1200)
     plt.savefig(outfile.replace('png','pdf'), format='pdf', bbox_inches='tight')
 
     return fig
@@ -390,13 +390,13 @@ def plot_samples(observed_events, samples, outfile):
     ax.set_title(r'Events and samples')
     ax.legend(loc='upper right')
 
-    plt.savefig(outfile, bbox_inches='tight', dpi=1200)
+    #plt.savefig(outfile, bbox_inches='tight', dpi=1200)
     plt.savefig(outfile.replace('png','pdf'), format='pdf', bbox_inches='tight')
 
     return fig
 
 
-def make_injections(Ninjections, observed_events, pdet, outfile_injections):
+def old_make_injections(Ninjections, observed_events, pdet, outfile_injections):
     """
     """
     if os.path.exists(outfile_injections):
@@ -425,6 +425,96 @@ def make_injections(Ninjections, observed_events, pdet, outfile_injections):
     print('Number of detected injections:', len(detected_injections))
 
     return detected_injections, injection_priors
+
+
+def make_injections(Ninjections, pdet, outfile_injections):
+    """
+    """
+    if os.path.exists(outfile_injections):
+        print('Loading observed injections from:', outfile_injections)
+        detected_injections = np.loadtxt(outfile_injections, usecols=(0,1))
+        injection_priors = np.loadtxt(outfile_injections, usecols=2)
+    else:
+        print('Generating injections.')
+        # Using full box
+        dX = 20.
+        dY = 20.
+        all_injection_events = stats.uniform(
+                loc=[-10., -10.],
+                scale=[dX, dY],
+                ).rvs(size=(Ninjections, 2))
+        detected_injections = all_injection_events[np.random.random(Ninjections) < pdet(all_injection_events)]
+        injection_priors = np.ones(detected_injections.shape[0]) / (dX * dY)
+        np.savetxt(outfile_injections, np.vstack([detected_injections.T, injection_priors]).T,
+                   header='Total number of injections: %i\n' %Ninjections
+                         +'Number of detected injections: %i\n' %len(detected_injections)
+                         +'x # y # prior'
+                   )
+
+    print('Number of detected injections:', len(detected_injections))
+
+    return detected_injections, injection_priors
+
+
+def plot_injections(detected_injetcions, outfile):
+    """
+    Plot injections.
+    """
+
+    #####################################
+    # Plotting parameters
+    fs = 10
+    lw = 1.4
+    plt.rcParams['font.size']=fs
+    plt.rcParams['font.family']='serif'
+    plt.rcParams['font.serif']='cmr10'
+    plt.rcParams['mathtext.fontset']='cm'
+    plt.rcParams['axes.unicode_minus']=False
+    plt.rcParams['axes.formatter.use_mathtext']=True
+    plt.rcParams['lines.linewidth']=lw
+    plt.rcParams['xtick.labelsize']=fs
+    plt.rcParams['ytick.labelsize']=fs
+    plt.rcParams['legend.fontsize']=.9*fs
+
+    
+    cmap = plt.get_cmap('viridis')
+    #norm = mpl.colors.Normalize(vmin=1, vmax=1e2)
+
+    fig, ax = plt.subplots(1, 1, figsize=(2.5,2.5))
+
+    #ax.scatter(detected_injections[:,0], detected_injections[:,1],
+    #        marker='.', s=3**2, c='r', zorder=10, alpha=0.1,
+    #        label='Detected',
+    #        )
+
+    xbins = np.linspace(-10, 10, 201)
+    ybins = np.linspace(-10, 10, 200)
+    X, Y = np.meshgrid(xbins[:-1], ybins[:-1])
+    hist2d, _, _ = np.histogram2d(detected_injections[:,0],
+                                  detected_injections[:,1],
+                                  bins=[xbins, ybins],
+                                  )
+    cs = ax.contourf(X, Y, np.log10(hist2d).T,
+                     #levels=np.linspace(1,100,100),
+                     cmap=cmap, #norm=norm,
+                     )
+    cs.set_edgecolor("face")
+
+    ax.set_xlabel(r'x')
+    ax.set_xlim(-10,10)
+    ax.set_ylabel(r'y')
+    ax.set_ylim(-10,10)
+    ax.set_title(r'Injections')
+    #ax.legend(loc='upper right')
+    ax.set_box_aspect(1)
+    cbar = fig.colorbar(cs, ax=ax, fraction=0.045)
+    #cbar.set_ticks(np.linspace(0,100,5))
+    cbar.ax.tick_params(labelsize=0.8*fs)
+
+    #plt.savefig(outfile, bbox_inches='tight', dpi=1200)
+    plt.savefig(outfile.replace('png','pdf'), format='pdf', bbox_inches='tight')
+
+    return fig
 
 
 ##################################################################
@@ -482,7 +572,10 @@ if __name__ == "__main__":
     filename = 'detected_injections.txt'
     outfile_injections = os.path.join(data_dir,filename)
     pdet = lambda events: p_det(events, sigma=args.sigma_det)
-    detected_injections, injection_priors = make_injections(args.Ninjections, samples, pdet=pdet,
+    #detected_injections, injection_priors = make_injections(args.Ninjections, samples, pdet=pdet,
+    #                                                        outfile_injections=outfile_injections,
+    #                                                        )
+    detected_injections, injection_priors = make_injections(args.Ninjections, pdet=pdet,
                                                             outfile_injections=outfile_injections,
                                                             )
 
@@ -499,5 +592,9 @@ if __name__ == "__main__":
         filename = 'events%i_samples%i.png' %(args.Nevents,args.Nsamples)
         outfile = os.path.join(plot_dir,filename)
         fig_samples = plot_samples(observed_events, samples, outfile)
+        # Plot injections
+        filename = 'injections.png'
+        outfile = os.path.join(plot_dir,filename)
+        fig_injections = plot_injections(detected_injections, outfile)
 
         plt.show()

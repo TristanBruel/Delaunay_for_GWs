@@ -6,6 +6,7 @@ import matplotlib as mpl
 
 from scipy import stats, special
 from scipy.spatial import Delaunay
+from scipy.stats import gaussian_kde
 from local_utils import delaunaytor
 from generate_events import generate_pop, p_det
 from triangulate import set_uniform_priors, make_valid_delaunay
@@ -19,6 +20,32 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
+
+def kl_divergence_kde_p_known_q(p_samples, q_pdf, base=np.e, bandwidth='scott'):
+    """
+    Estimate KL divergence D_KL(P || Q) where:
+      - P is only known via samples (estimated with KDE)
+      - Q is known analytically via q_pdf(x)
+    Parameters:
+        p_samples (array): 1D array of samples from P
+        q_pdf (function): function that returns q(x) given x
+        base (float): logarithm base (e.g., np.e or 2)
+        bandwidth: bandwidth for KDE (default: 'scott')
+    Returns:
+        float: Estimated KL divergence D_KL(P || Q)
+    """
+    p_samples = np.asarray(p_samples)
+    kde = gaussian_kde(p_samples, bw_method=bandwidth)
+    # Evaluate both p(x) and q(x) at the sample points
+    p_kde_vals = kde(p_samples)
+    q_vals = q_pdf *np.ones_like(p_samples)
+    # Avoid division by zero or log(0)
+    epsilon = 1e-12
+    p_kde_vals = np.clip(p_kde_vals, epsilon, None)
+    q_vals = np.clip(q_vals, epsilon, None)
+    log_ratio = np.log(p_kde_vals / q_vals)
+    kl = np.mean(log_ratio)
+    return kl / np.log(base)
 
 
 def initial_delaunay_proposal(event_barycenters, corners, nstart,
@@ -44,7 +71,7 @@ def plot_delaunay(event_barycenters, delaunay_proposal, corners, wmin, wmax,
     Plot events and a proposal of Delaunay triangulation scheme.
     """
     vertices = np.vstack([delaunay_proposal['tri'][:,:2], corners])
-    weights = np.concatenate([delaunay_proposal['tri'][:,2], delaunay_proposal['corner_w']])
+    weights = np.concatenate([delaunay_proposal['tri'][:,2], delaunay_proposal['corner_w'][0]])
     d = Delaunay(vertices)
 
     #####################################
@@ -62,10 +89,10 @@ def plot_delaunay(event_barycenters, delaunay_proposal, corners, wmin, wmax,
     plt.rcParams['ytick.labelsize']=fs
     plt.rcParams['legend.fontsize']=.9*fs
 
-    fig, ax = plt.subplots(1, 1, figsize=(6,6))
+    fig, ax = plt.subplots(1, 1, figsize=(3.,3.))
 
     ax.scatter(event_barycenters[:,0], event_barycenters[:,1], 
-               c='k', marker='*', s=10**2,
+               c='k', marker='*', s=7**2,
                )
 
     cmap = plt.get_cmap('magma')
@@ -77,7 +104,7 @@ def plot_delaunay(event_barycenters, delaunay_proposal, corners, wmin, wmax,
     )
     ax.triplot(
         vertices[:, 0], vertices[:, 1], d.simplices,
-        color="fuchsia", ls="-",alpha=0.9,
+        color="gray", ls="-",alpha=0.9,
     )
 
     ax.set_xlabel(r'x')
@@ -96,6 +123,7 @@ def plot_delaunay(event_barycenters, delaunay_proposal, corners, wmin, wmax,
     cbar.ax.tick_params(labelsize=0.8*fs)
 
     #plt.savefig(outfile, bbox_inches='tight', dpi=1200)
+    plt.savefig(outfile.replace('png','pdf'), format='pdf', bbox_inches='tight')
     return fig
 
 
@@ -219,7 +247,7 @@ def plot_diagnostics(backend, nburn, wmin, wmax, outfile):
 
 
 
-def plot_maps(d2N_rates, xgrid, ygrid,
+def plot_maps(d2N_inferred, xgrid, ygrid,
               outfile):
     """
     """
@@ -243,34 +271,42 @@ def plot_maps(d2N_rates, xgrid, ygrid,
     grid = np.c_[X.ravel(), Y.ravel()]
     dx = xgrid[1] - xgrid[0]
     dy = ygrid[1] - ygrid[0]
-    estimated_num_events = np.sum(d2N_rates, axis=(1,2)) *dx *dy
-    d2n_rates = d2N_rates /estimated_num_events[:,None,None]
+    estimated_num_events = np.sum(d2N_inferred, axis=(1,2)) *dx *dy
+    d2n_inferred = d2N_inferred /estimated_num_events[:,None,None]
 
-    #quantiles = [0.05, 0.5, 0.95]
-    #for q in quantiles:
-    #    data = np.quantile(np.log(d2N_rates), q, axis=0)
-    #    fig, ax = plt.subplots(1, 1, figsize=(3.,3.))
-    #    c = ax.pcolormesh(xgrid, ygrid, data)
-    #    cbar = fig.colorbar(c, ax=ax,
-    #                        cmap=cmap, norm=norm,
-    #                        fraction=0.086, pad=0.04, aspect=10,
-    #                        )
-    #    cbar.set_label(r'Log pdf')
-    #    cbar.ax.tick_params(labelsize=0.8*fs)
-
-    #    ax.set_xlabel(r'x')
-    #    ax.set_xlim(xmin=xgrid.min(),xmax=xgrid.max())
-    #    ax.set_ylabel(r'y')
-    #    ax.set_ylim(ymin=ygrid.min(),ymax=ygrid.max())
-    #    ax.set_title(r'Reconstructed log-rate (%.2f quantile)' %q)
-    #    ax.set_box_aspect(1)
-
-    #    filename = '/'.join(outfile.split('/')[:-1])+'/lograte_q%.2f'%q+outfile.split('/')[-1]
-    #    plt.savefig(filename, bbox_inches='tight', dpi=1200)
 
     ## Median log number of events ##
     fig, ax = plt.subplots(1, 1, figsize=(3.,3.))
-    median = np.quantile(np.log(d2n_rates), 0.5, axis=0)
+    median = np.quantile(np.log(d2N_inferred), 0.5, axis=0)
+    #print(median.min(), median.max())
+    cmap = plt.get_cmap('viridis')
+    #norm = mpl.colors.Normalize(vmin=-20,vmax=5)
+    c = ax.pcolormesh(xgrid, ygrid, median,
+                      cmap=cmap,
+                      #norm=norm,
+                      )
+    c.set_edgecolor("face")
+
+    cbar = fig.colorbar(c, ax=ax, fraction=0.045)
+    cbar.set_label(r'Median d2N/dxdy')
+    #cbar.set_ticks(np.linspace(-20,5,6))
+    cbar.ax.tick_params(labelsize=0.8*fs)
+
+    ax.set_xlabel(r'x')
+    ax.set_xlim(-10,10)
+    ax.set_ylabel(r'y')
+    ax.set_ylim(-10,10)
+    ax.set_title(r'Inferred population')
+    ax.set_box_aspect(1)
+
+    filename = '/'.join(outfile.split('/')[:-1])+'/median_logN'+outfile.split('/')[-1]
+    #plt.savefig(filename, bbox_inches='tight', dpi=1200)
+    plt.savefig(filename.replace('png','pdf'), format='pdf', bbox_inches='tight')
+
+
+    ## Median log pdf ##
+    fig, ax = plt.subplots(1, 1, figsize=(3.,3.))
+    median = np.quantile(np.log(d2n_inferred), 0.5, axis=0)
     #print(median.min(), median.max())
     cmap = plt.get_cmap('viridis')
     norm = mpl.colors.Normalize(vmin=-20,vmax=-2)
@@ -281,7 +317,7 @@ def plot_maps(d2N_rates, xgrid, ygrid,
     c.set_edgecolor("face")
 
     cbar = fig.colorbar(c, ax=ax, fraction=0.045)
-    cbar.set_label(r'Median log(pdf)')
+    cbar.set_label(r'Median ln(pdf)')
     cbar.set_ticks(np.linspace(-20,-2,7))
     cbar.ax.tick_params(labelsize=0.8*fs)
 
@@ -289,22 +325,21 @@ def plot_maps(d2N_rates, xgrid, ygrid,
     ax.set_xlim(-10,10)
     ax.set_ylabel(r'y')
     ax.set_ylim(-10,10)
-    ax.set_title(r' ')
+    ax.set_title(r'Inferred population')
     ax.set_box_aspect(1)
 
-    filename = '/'.join(outfile.split('/')[:-1])+'/median_logN'+outfile.split('/')[-1]
-    plt.savefig(filename, bbox_inches='tight', dpi=1200)
+    filename = '/'.join(outfile.split('/')[:-1])+'/median_logn'+outfile.split('/')[-1]
+    #plt.savefig(filename, bbox_inches='tight', dpi=1200)
     plt.savefig(filename.replace('png','pdf'), format='pdf', bbox_inches='tight')
 
 
     ## Uncertainty in log number of events ##
     fig, ax = plt.subplots(1, 1, figsize=(3.,3.))
-    low = np.quantile(np.log(d2n_rates), 0.05, axis=0)
-    high = np.quantile(np.log(d2n_rates), 0.95, axis=0)
+    low = np.quantile(np.log(d2n_inferred), 0.05, axis=0)
+    high = np.quantile(np.log(d2n_inferred), 0.95, axis=0)
     diff = high - low
     #print(diff.min(), diff.max())
     cmap = plt.get_cmap('magma')
-    #norm = mpl.colors.Normalize(vmin=0,vmax=20)
     norm = mpl.colors.LogNorm(vmin=1,vmax=5e1)
     c = ax.pcolormesh(xgrid, ygrid, diff,
                       cmap=cmap,
@@ -313,8 +348,7 @@ def plot_maps(d2N_rates, xgrid, ygrid,
     c.set_edgecolor("face")
 
     cbar = fig.colorbar(c, ax=ax, fraction=0.045)
-    cbar.set_label(r'Uncertainty on log(pdf)')
-    #cbar.set_ticks(np.linspace(0,20,5))
+    cbar.set_label(r'$95\%-5\%$ CI on ln(pdf)')
     cbar.set_ticks(np.logspace(0,1,2))
     cbar.ax.tick_params(labelsize=0.8*fs)
 
@@ -322,16 +356,16 @@ def plot_maps(d2N_rates, xgrid, ygrid,
     ax.set_xlim(-10,10)
     ax.set_ylabel(r'y')
     ax.set_ylim(-10,10)
-    ax.set_title(r' ')
+    ax.set_title(r'Uncertainty')
     ax.set_box_aspect(1)
 
     filename = '/'.join(outfile.split('/')[:-1])+'/error_logN'+outfile.split('/')[-1]
-    plt.savefig(filename, bbox_inches='tight', dpi=1200)
+    #plt.savefig(filename, bbox_inches='tight', dpi=1200)
     plt.savefig(filename.replace('png','pdf'), format='pdf', bbox_inches='tight')
 
 
 
-def plot_Nevents(d2N_rates, xgrid, ygrid, 
+def plot_Nevents(d2N_inferred, xgrid, ygrid, 
                  Nevents, outfile):
     """
     """
@@ -339,7 +373,7 @@ def plot_Nevents(d2N_rates, xgrid, ygrid,
     grid = np.c_[X.ravel(), Y.ravel()]
     dx = xgrid[1] - xgrid[0]
     dy = ygrid[1] - ygrid[0]
-    estimated_num_events = np.sum(d2N_rates, axis=(1,2)) *dx *dy
+    estimated_num_events = np.sum(d2N_inferred, axis=(1,2)) *dx *dy
 
     #####################################
     # Plotting parameters
@@ -372,34 +406,36 @@ def plot_Nevents(d2N_rates, xgrid, ygrid,
 
 
 
-def plot_marginals(d2N_rates, xgrid, ygrid, 
-                   astro_pop, prior, Nevents, outfile):
+def plot_marginals(d2N_inferred, xgrid, ygrid, 
+                   astro_pop, priors, Nevents, outfile):
     """
     """
     X, Y = np.meshgrid(xgrid, ygrid)
     grid = np.c_[X.ravel(), Y.ravel()]
     dx = xgrid[1] - xgrid[0]
     dy = ygrid[1] - ygrid[0]
-    log10_dNdx = np.log10(np.sum(d2N_rates, axis=1) *dy)
-    log10_dNdy = np.log10(np.sum(d2N_rates, axis=2) *dx)
+    # marginal distributions
+    log_dNdx_inf = np.log(np.sum(d2N_inferred, axis=1) *dy)
+    log_dNdy_inf = np.log(np.sum(d2N_inferred, axis=2) *dx)
 
     ## Prior rate ##
     print('Computing prior rates over a grid...')
-    log10_dNdx_prior = np.zeros((len(prior), xgrid.shape[0]))
-    log10_dNdy_prior = np.zeros((len(prior), ygrid.shape[0]))
-    for ind in range(len(prior)):
+    d2N_prior = np.zeros((len(priors), ygrid.shape[0], xgrid.shape[0]))
+    for ind in trange(len(priors)):
         this_delo = delaunaytor.CPUDelaunayInterpolator()
-        this_delo.triangulate(prior[ind])
+        this_delo.triangulate(priors[ind])
         log_rate = this_delo.interpolate(grid).reshape(ygrid.shape[0], xgrid.shape[0])
-        log10_dNdx_prior[ind] = (special.logsumexp(log_rate, axis=0) + np.log(dy)) / np.log(10)
-        log10_dNdy_prior[ind] = (special.logsumexp(log_rate, axis=1) + np.log(dx)) / np.log(10)
+        d2N_prior[ind] = np.exp(log_rate)
+    # marginal distributions
+    log_dNdx_prior = np.log(np.sum(d2N_prior, axis=1) *dy)
+    log_dNdy_prior = np.log(np.sum(d2N_prior, axis=2) *dx)
 
     ## Compute `astro' marginals
     pdf = astro_pop.pdf(grid)
-    pdf = pdf.reshape(X.shape)
-    rate_astro = pdf * Nevents
-    x_rate_astro = np.sum(rate_astro, axis=0) *dy
-    y_rate_astro = np.sum(rate_astro, axis=1) *dx
+    pdf = pdf.reshape(ygrid.shape[0], xgrid.shape[0])
+    d2N_astro = pdf * Nevents
+    log_dNdx_astro = np.log(np.sum(d2N_astro, axis=0) *dy)
+    log_dNdy_astro = np.log(np.sum(d2N_astro, axis=1) *dx)
 
 
     #####################################
@@ -420,15 +456,16 @@ def plot_marginals(d2N_rates, xgrid, ygrid,
 
     x_labels = [r'$x$', r'$y$']
     grids = [xgrid,ygrid]
-    y_labels = [r'$\mathrm{log}_{10}(\mathrm{dN}/\mathrm{d}x)$',
-                r'$\mathrm{log}_{10}(\mathrm{dN}/\mathrm{d}y)$'
+    y_labels = [r'$\mathrm{ln}(\mathrm{dN}/\mathrm{d}x)$',
+                r'$\mathrm{ln}(\mathrm{dN}/\mathrm{d}y)$'
                 ]
-    astro_rates = [x_rate_astro,y_rate_astro]
-    prior_rates = [log10_dNdx_prior,log10_dNdy_prior]
-    for n,data in enumerate([log10_dNdx,log10_dNdy]):
-        low = np.quantile(data, 0.05, axis=0)
-        median = np.quantile(data, 0.5, axis=0)
-        high = np.quantile(data, 0.95, axis=0)
+    astro_rates = [log_dNdx_astro, log_dNdy_astro]
+    inferred_rates = [log_dNdx_inf, log_dNdy_inf]
+    prior_rates = [log_dNdx_prior, log_dNdy_prior]
+    for n in range(2):
+        low_inf = np.quantile(inferred_rates[n], 0.05, axis=0)
+        median_inf = np.quantile(inferred_rates[n], 0.5, axis=0)
+        high_inf = np.quantile(inferred_rates[n], 0.95, axis=0)
 
         low_prior = np.quantile(prior_rates[n], 0.05, axis=0)
         median_prior = np.quantile(prior_rates[n], 0.5, axis=0)
@@ -436,15 +473,15 @@ def plot_marginals(d2N_rates, xgrid, ygrid,
 
         fig, ax = plt.subplots(1, 1, figsize=(3.,3.))
 
-        ax.plot(grids[n], np.log10(astro_rates[n]), 
+        ax.plot(grids[n], astro_rates[n], 
                 color="black", ls="--",
                 label=r"`Astro' pop",
                 )
 
-        ax.plot(grids[n], median, color="firebrick")
-        ax.fill_between(grids[n], low, high, 
+        ax.plot(grids[n], median_inf, color="firebrick")
+        ax.fill_between(grids[n], low_inf, high_inf, 
                         color="firebrick", alpha=0.5,
-                        label='Reconstructed',
+                        label='Inferred',
                         )
 
         ax.plot(grids[n], median_prior, color="forestgreen", alpha=0.5)
@@ -460,11 +497,71 @@ def plot_marginals(d2N_rates, xgrid, ygrid,
         ax.legend(loc='lower center')
         ax.set_box_aspect(1)
 
-        filename = '/'.join(outfile.split('/')[:-1])+'/marginals%i'%(n+1)+outfile.split('/')[-1]
+        filename = '/'.join(outfile.split('/')[:-1])+'/dNd%s'%(['x','y'][n])+outfile.split('/')[-1]
         #plt.savefig(filename, bbox_inches='tight', dpi=1200)
         plt.savefig(filename.replace('png','pdf'), format='pdf', bbox_inches='tight')
 
 
+def plot_KL_divergence(d2N_inferred, xgrid, ygrid,
+                       astro_pop, Nevents, outfile):
+    """
+    """
+    X, Y = np.meshgrid(xgrid, ygrid)
+    grid = np.c_[X.ravel(), Y.ravel()]
+    dx = xgrid[1] - xgrid[0]
+    dy = ygrid[1] - ygrid[0]
+
+    ## `astro' pop
+    d2N_astro = lambda x: Nevents*astro_pop.pdf(x)
+
+    kl_divs = np.zeros((ygrid.shape[0],xgrid.shape[0]))
+    for i,j in product(range(ygrid.shape[0]),range(xgrid.shape[0])):
+        kl_divs[i,j] = kl_divergence_kde_p_known_q(
+                d2N_inferred[:,i,j], 
+                d2N_astro((xgrid[j],ygrid[i])),
+                )
+
+    #####################################
+    # Plotting parameters
+    fs = 10
+    lw = 1.4
+    plt.rcParams['font.size']=fs
+    plt.rcParams['font.family']='serif'
+    plt.rcParams['font.serif']='cmr10'
+    plt.rcParams['mathtext.fontset']='cm'
+    plt.rcParams['axes.unicode_minus']=False
+    plt.rcParams['axes.formatter.use_mathtext']=True
+    plt.rcParams['lines.linewidth']=lw
+    plt.rcParams['xtick.labelsize']=fs
+    plt.rcParams['ytick.labelsize']=fs
+    plt.rcParams['legend.fontsize']=.9*fs
+
+    fig, ax = plt.subplots(1, 1, figsize=(3.,3.))
+    #print(kl_divs.min(), kl_divs.max())
+    cmap = plt.get_cmap('magma')
+    #norm = mpl.colors.LogNorm(vmin=1,vmax=5e1)
+    c = ax.pcolormesh(xgrid, ygrid, kl_divs,
+                      cmap=cmap,
+                      #norm=norm,
+                      )
+    c.set_edgecolor("face")
+
+    cbar = fig.colorbar(c, ax=ax, fraction=0.045)
+    cbar.set_label(r'KL divergence with astro pop')
+    #cbar.set_ticks(np.linspace(0,20,5))
+    #cbar.set_ticks(np.logspace(0,1,2))
+    cbar.ax.tick_params(labelsize=0.8*fs)
+
+    ax.set_xlabel(r'x')
+    ax.set_xlim(-10,10)
+    ax.set_ylabel(r'y')
+    ax.set_ylim(-10,10)
+    ax.set_title(r' ')
+    ax.set_box_aspect(1)
+
+    filename = '/'.join(outfile.split('/')[:-1])+'/KL_div'+outfile.split('/')[-1]
+    #plt.savefig(filename, bbox_inches='tight', dpi=1200)
+    plt.savefig(filename.replace('png','pdf'), format='pdf', bbox_inches='tight')
 
 
 ##################################################################
@@ -475,7 +572,7 @@ if __name__ == "__main__":
 
     work_dir = './'
     data_dir = os.path.join(work_dir,'data')
-    outdir_dir = os.path.join(work_dir,'results')
+    outdir_dir = os.path.join(work_dir,'results/injections_fullbox_wmin-40')
     plot_dir = os.path.join(work_dir,'plots')
 
     # Define command line options
@@ -505,10 +602,14 @@ if __name__ == "__main__":
     parser.add_argument("--triangles", dest='Ntri', help="Number of triangulations to use for plotting", type=int, default=1_000)
     # Number of triangulations to use for plots
     parser.add_argument("--burn", dest='nburn', help="Burn", type=int, default=500)
+    # Random seed
+    parser.add_argument("--seed", dest='seed', help="Random seed", type=int, default=42)
     # Show the plots
     parser.add_argument("-p", dest='show_plots', action='store_true', help="Show plots")
     args = parser.parse_args()
     nburn = args.nburn
+
+    np.random.seed(args.seed)
 
     # READ data and injections
     filename = 'samples.txt'
@@ -583,7 +684,6 @@ if __name__ == "__main__":
 
     """
     print('Generating random initial delaunay configuration...')
-    np.random.seed(42)
     le_log = -np.inf
     for _ in range(10_000):
         init_proposal = initial_delaunay_proposal(event_barycenters, corners, args.Nstart,
@@ -597,7 +697,7 @@ if __name__ == "__main__":
     """
 
     # Plot initial delaunay
-    outfile = os.path.join(plot_dir, 'InitialDelaunayProposal_events%i_samples%i.png' %(args.Nevents,args.Nsamples))
+    #outfile = os.path.join(plot_dir, 'InitialDelaunayProposal_events%i_samples%i.png' %(args.Nevents,args.Nsamples))
     #plot_delaunay(event_barycenters, init_proposal, corners, wmin=args.wmin, wmax=args.wmax,
     #              title=r'Initial Delaunay Proposal', outfile=outfile,
     #              )
@@ -631,32 +731,31 @@ if __name__ == "__main__":
             ]
     selected_tris = np.random.choice(len(triangulations), size=args.Ntri, replace=False)
     ## Estimated log-rates ##
-    xmin, xmax = corners[:,0].min(), corners[:,0].max()
-    ymin, ymax = corners[:,1].min(), corners[:,1].max()
-    xgrid = np.linspace(xmin,xmax,100)
-    ygrid = np.linspace(ymin,ymax,101)
+    xgrid = np.linspace(xmin,xmax,201)
+    ygrid = np.linspace(ymin,ymax,200)
     X, Y = np.meshgrid(xgrid, ygrid)
     grid = np.c_[X.ravel(), Y.ravel()]
     dx = xgrid[1] - xgrid[0]
     dy = ygrid[1] - ygrid[0]
-    d2N_rates = np.zeros((len(selected_tris), ygrid.shape[0], xgrid.shape[0]))
+    d2N_inferred = np.zeros((len(selected_tris), ygrid.shape[0], xgrid.shape[0]))
     print('Computing inferred rates over a grid...')
     for ind, tri_ind in enumerate(tqdm(selected_tris)):
         this_delo = delaunaytor.CPUDelaunayInterpolator()
         this_delo.triangulate(triangulations[tri_ind])
         log_rate = this_delo.interpolate(grid).reshape(ygrid.shape[0], xgrid.shape[0])
-        d2N_rates[ind] = np.exp(log_rate)
+        d2N_inferred[ind] = np.exp(log_rate)
         
     # Plot final delaunay of one walker
-    ind = 0
-    final_proposal = {"tri":last_sample.branches["tri"].coords[0, ind, last_sample.branches["tri"].inds[0, ind, :]]
+    temp = 0
+    walker = -1
+    final_proposal = {"tri":last_sample.branches["tri"].coords[temp, walker, last_sample.branches["tri"].inds[temp, walker]]
                       } | {
-                        "corner_w": last_sample.branches["corner_w"].coords[0, ind, 0]
+                        "corner_w": last_sample.branches["corner_w"].coords[temp, walker]
                         }
 
-    outfile = os.path.join(plot_dir, 'FinalDelaunayProposal_walker%i_events%i_samples%i.png' %(ind,args.Nevents,args.Nsamples))
+    outfile = os.path.join(plot_dir, 'FinalDelaunayProposal_temp%i_walker%i_events%i_samples%i.png' %(temp,walker,args.Nevents,args.Nsamples))
     #plot_delaunay(event_barycenters, final_proposal, corners, wmin=args.wmin, wmax=args.wmax,
-    #              title=r'Final Delaunay Proposal - walker %i' %ind, outfile=outfile,
+    #              title=r'Delaunay Proposal', outfile=outfile,
     #              )
 
     # Plot some diagnostics of the sampling
@@ -664,20 +763,38 @@ if __name__ == "__main__":
     plot_diagnostics(backend, nburn=nburn, wmin=args.wmin, wmax=args.wmax, outfile=outfile)
 
     # Plot the estimated number of events
-    plot_Nevents(d2N_rates, xgrid, ygrid, 
+    plot_Nevents(d2N_inferred, xgrid, ygrid, 
                  Nevents=args.Nevents, outfile=outfile,
                  )
     
     # Plot the reconstructed pdf
-    plot_maps(d2N_rates, xgrid, ygrid,
+    plot_maps(d2N_inferred, xgrid, ygrid,
               outfile=outfile,
               )
 
     # Plot the marginal distributions and compare with `astro' pop
     astro_pop = generate_pop(args.mu1,args.cov1,args.mu2,args.cov2)
-    plot_marginals(d2N_rates, xgrid, ygrid, 
-                   astro_pop=astro_pop, prior=triangulations_prior, 
+    plot_marginals(d2N_inferred, xgrid, ygrid, 
+                   astro_pop=astro_pop, priors=triangulations_prior, 
                    Nevents=args.Nevents, outfile=outfile)
+
+    # Plot the KL divergence of inferred distribution with `astro' pop
+    """
+    xgrid_coarse = np.linspace(xmin,xmax,51)
+    ygrid_coarse = np.linspace(ymin,ymax,50)
+    X, Y = np.meshgrid(xgrid_coarse, ygrid_coarse)
+    grid_coarse = np.c_[X.ravel(), Y.ravel()]
+    d2N_inferred = np.zeros((len(selected_tris), ygrid_coarse.shape[0], xgrid_coarse.shape[0]))
+    print('Computing inferred rates over a coarsed grid...')
+    for ind, tri_ind in enumerate(tqdm(selected_tris)):
+        this_delo = delaunaytor.CPUDelaunayInterpolator()
+        this_delo.triangulate(triangulations[tri_ind])
+        log_rate = this_delo.interpolate(grid_coarse).reshape(ygrid_coarse.shape[0], xgrid_coarse.shape[0])
+        d2N_inferred[ind] = np.exp(log_rate)
+    plot_KL_divergence(d2N_inferred, xgrid_coarse, ygrid_coarse,
+                       astro_pop=astro_pop, 
+                       Nevents=args.Nevents, outfile=outfile)
+    """
 
     if args.show_plots:
         plt.show()

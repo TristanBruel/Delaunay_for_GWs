@@ -55,14 +55,13 @@ def make_some_checks(astro_pop, prior, Nevents, plot_dir='./'):
     dy = ygrid[1] - ygrid[0]
 
     ## Prior rate ##
-    d2N_prior = np.zeros((len(prior), grid.shape[0]))
+    d2N_prior = np.zeros((len(prior), ygrid.shape[0], xgrid.shape[0]))
     print('Computing prior rates over a grid...')
     for ind in trange(len(prior)):
         this_delo = delaunaytor.CPUDelaunayInterpolator()
         this_delo.triangulate(prior[ind])
-        log_rate = this_delo.interpolate(grid)
+        log_rate = this_delo.interpolate(grid).reshape(ygrid.shape[0], xgrid.shape[0])
         d2N_prior[ind] = np.exp(log_rate)
-    d2N_prior = d2N_prior.reshape(len(prior), ygrid.shape[0], xgrid.shape[0])
     estimated_num_events = np.sum(d2N_prior, axis=(1,2)) *dx *dy
     
     ## Plot number of events from prior triangulations ##
@@ -84,15 +83,15 @@ def make_some_checks(astro_pop, prior, Nevents, plot_dir='./'):
 
     
     ## Plot marginal distributions ##
-    log10_dNdx_prior = np.log10(np.sum(d2N_prior, axis=1) *dy)
-    log10_dNdy_prior = np.log10(np.sum(d2N_prior, axis=2) *dx)
+    log_dNdx_prior = np.log(np.sum(d2N_prior, axis=1) *dy)
+    log_dNdy_prior = np.log(np.sum(d2N_prior, axis=2) *dx)
 
     ## Compute `astro' rate
     pdf = astro_pop.pdf(grid)
     pdf = pdf.reshape(X.shape)
-    rate_astro = pdf * Nevents
-    x_rate_astro = np.sum(rate_astro, axis=0) *dy
-    y_rate_astro = np.sum(rate_astro, axis=1) *dx
+    d2N_astro = pdf * Nevents
+    log_dNdx_astro = np.log(np.sum(d2N_astro, axis=0) *dy)
+    log_dNdy_astro = np.log(np.sum(d2N_astro, axis=1) *dx)
 
     """
     low = np.quantile(d2N_prior, 0.05, axis=0)
@@ -111,17 +110,18 @@ def make_some_checks(astro_pop, prior, Nevents, plot_dir='./'):
 
     x_labels = [r'$x$', r'$y$']
     grids = [xgrid,ygrid]
-    y_labels = [r'$\mathrm{log}_{10}(\mathrm{dN}/\mathrm{d}x)$', 
-                r'$\mathrm{log}_{10}(\mathrm{dN}/\mathrm{d}y)$',
+    y_labels = [r'$\mathrm{ln}(\mathrm{dN}/\mathrm{d}x)$', 
+                r'$\mathrm{ln}(\mathrm{dN}/\mathrm{d}y)$',
                 ]
-    prior_rates = [log10_dNdx_prior,log10_dNdy_prior]
-    astro_rates = [x_rate_astro,y_rate_astro]
+    astro_rates = [log_dNdx_astro, log_dNdy_astro]
+    prior_rates = [log_dNdx_prior, log_dNdy_prior]
     for n in range(len(prior_rates)):
         low_prior = np.quantile(prior_rates[n], 0.05, axis=0)
         median_prior = np.quantile(prior_rates[n], 0.5, axis=0)
         high_prior = np.quantile(prior_rates[n], 0.95, axis=0)
+
         fig, ax = plt.subplots(1, 1, figsize=(6,6))
-        ax.plot(grids[n], np.log10(astro_rates[n]), 
+        ax.plot(grids[n], astro_rates[n], 
                 color="black", ls="--",
                 label=r"`Astro' pop",
                 )

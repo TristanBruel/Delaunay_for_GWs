@@ -251,7 +251,7 @@ if __name__ == "__main__":
                 init_proposal = {
                     "tri": np.c_[
                         make_valid_delaunay(
-                            barycenters[:, :(ndims['tri']-1)],
+                            barycenters[:, (0,2,3)],
                             start_with_this_many,
                             log_like_fn.corners,
                         ),
