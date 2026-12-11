@@ -468,7 +468,7 @@ for seed in seeds:
 
     if not os.path.exists('datasets/'):
         os.mkdir('datasets/')
-    np.savez('datasets/'+name_out+'.npz',m1s=m1_obs,qs=q_obs,zs=z_obs,priors=priors,nsamples=nsamples_ev,nevents=nevs)
+    np.savez('datasets/'+name_out+'.npz',m1s=m1_obs,qs=q_obs,zs=z_obs,priors=priors,nsamples=nsamples_ev,nevents=nevs, ndraws=ndraw)
     np.savez('datasets/'+name_out+'_aux.npz',events=events,events_obs0=events_obs0,theta_obs0=theta_obs0,snrs_events_obs0=snrs_events_obs0,snrs_obs0=snrs_obs0,snrs_obs=snrs_obs,num_events_1=num_events_1,mtotz_obs0=mtotz_obs0,q_obs0=q_obs0,z_obs0=z_obs0)
 
 #breakpoint()
