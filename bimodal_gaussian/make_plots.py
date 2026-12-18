@@ -493,8 +493,9 @@ def plot_marginals(d2N_inferred, xgrid, ygrid,
         ax.set_xlabel(x_labels[n])
         ax.set_xlim(xmin=grids[n].min(),xmax=grids[n].max())
         ax.set_ylabel(y_labels[n])
-        #ax.set_ylim(ymin=, ymax=)
-        ax.legend(loc='lower center')
+        ax.set_ylim(ymin=-20, ymax=10)
+        if n==0:
+            ax.legend(loc='lower center')
         ax.set_box_aspect(1)
 
         filename = '/'.join(outfile.split('/')[:-1])+'/dNd%s'%(['x','y'][n])+outfile.split('/')[-1]
