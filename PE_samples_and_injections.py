@@ -5,9 +5,10 @@ import gwax.cosmology as cosmo
 import os
 import argparse
 
-def load_and_save_PE_samples(catalog='GWTC-5', chi_eff=False, save_dir='./'):
+def load_and_save_PE_samples(catalog='GWTC-6', chi_eff=False, save_dir='./'):
     print('Loading PE samples for catalog:', catalog)
     pe_samples = gwax.get_posteriors(path='/home/tristan.bruel', catalog=catalog, 
+            min_ifar=4,
             downsample=True,
             chi_eff=chi_eff,
             )
@@ -18,6 +19,8 @@ def load_and_save_PE_samples(catalog='GWTC-5', chi_eff=False, save_dir='./'):
         filename = 'gwtc4_samples'+chi_eff*'_chieff'+'.npz'
     elif catalog == 'GWTC-5':
         filename = 'gwtc5_samples'+chi_eff*'_chieff'+'.npz'
+    elif catalog == 'GWTC-6':
+        filename = 'gwtc6_samples'+chi_eff*'_chieff'+'.npz'
     else:
         print('catalog', catalog, 'not available')
     (
@@ -60,10 +63,11 @@ def load_and_save_PE_samples(catalog='GWTC-5', chi_eff=False, save_dir='./'):
     return pe_samples
 
 
-def load_and_save_injections(catalog='GWTC-5', chi_eff=False, save_dir='./'):
+def load_and_save_injections(catalog='GWTC-6', chi_eff=False, save_dir='./'):
     print('Loading injections for catalog:', catalog)
     inj_gwtc = gwax.get_injections(path='/home/tristan.bruel', catalog=catalog, 
             extra_keys=['redshift'],
+            min_ifar=4,
             chi_eff=chi_eff,
             )
     if catalog == 'GWTC-3':
@@ -72,6 +76,8 @@ def load_and_save_injections(catalog='GWTC-5', chi_eff=False, save_dir='./'):
         filename = 'gwtc4_injections_full'+chi_eff*'_chieff'+'.npz'
     elif catalog == 'GWTC-5':
         filename = 'gwtc5_injections_full'+chi_eff*'_chieff'+'.npz'
+    elif catalog == 'GWTC-6':
+        filename = 'gwtc6_injections_full'+chi_eff*'_chieff'+'.npz'
     else:
         print('catalog', catalog, 'not available')
 
@@ -124,7 +130,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--catalog", dest='catalog', 
             help="GWTC catalog for which to load PE samples and injections", 
-            type=str, default='GWTC-5')
+            type=str, default='GWTC-6')
     parser.add_argument("--d", dest='save_dir', 
             help="Path to the directory where to save the files", 
             type=str, default='./')
