@@ -3,7 +3,7 @@ import pickle
 from itertools import product
 import matplotlib.pyplot as plt
 import matplotlib as mpl
-
+from matplotlib.lines import Line2D
 from scipy import stats, special
 from scipy.spatial import Delaunay
 from scipy.stats import gaussian_kde
@@ -13,6 +13,7 @@ from popsummary.popresult import PopulationResult
 from run import set_priors, make_valid_delaunay
 from astropy.cosmology import Planck15
 from astropy import units as u
+
 
 import os
 import argparse
@@ -616,6 +617,315 @@ def plot_marginals(log_d2N_inferred, kappas_inferred, zeval,
 
 
 
+def plot_corner(triangulations, zeval,
+                xgrid, ygrid,
+                kmin, kmax,
+                plot_filename):
+
+    FULLPAGE_WIDTH = 8.0
+    #COLORS = {"pixelpop": "#2563eb", "parametric": "#ef4444"}
+    LVK_color = "#ef4444"
+    Delaunay_color = "royalblue"
+
+    # Plotting parameters
+    fs = 10
+    lw = 1.4
+    plt.rcParams['font.size']=fs
+    plt.rcParams['font.family']='serif'
+    #plt.rcParams['font.serif']='cmr10'
+    #plt.rcParams['mathtext.fontset']='cm'
+    plt.rcParams['axes.unicode_minus']=False
+    plt.rcParams['axes.formatter.use_mathtext']=True
+    plt.rcParams['text.usetex']=True
+    plt.rcParams['lines.linewidth']=lw
+    plt.rcParams['xtick.labelsize']=fs
+    plt.rcParams['ytick.labelsize']=fs
+    plt.rcParams['legend.fontsize']=.9*fs
+
+
+    gwtc6 = '/home/tristan-bruel/Documents/Science/LVK/gwtc6'
+    LVK_results = PopulationResult(fname=f'{gwtc6}/DefaultBBHs_Baseline_VarCut1.h5')
+    LVK_lamb = LVK_results.get_hyperparameter_samples(hyperparameters=["lamb"])
+    LVK_spin_results = PopulationResult(fname=f'{gwtc6}/BivSkewNorm_VarCut1.h5')
+    LVK_spin_rate = LVK_spin_results.get_hyperparameter_samples(hyperparameters=["rate"])
+    LVK_spin_kappa = LVK_spin_results.get_hyperparameter_samples(hyperparameters=["kappa"])
+
+    # Compute differential merger rate on a grid
+    X, Y = np.meshgrid(xgrid, ygrid)
+    grid = np.c_[X.ravel(), Y.ravel()]
+    #dm1 = xgrid[1] - xgrid[0]
+    dm1 = np.diff(xgrid)
+    dm1 = np.append(dm1, dm1[-1] *dm1[-1]/dm1[-2])
+    dq = ygrid[1] - ygrid[0]
+    log_d2N_inferred = np.zeros((len(selected_tris), ygrid.shape[0], xgrid.shape[0]))
+    kappas_inferred = np.zeros((len(selected_tris), ygrid.shape[0], xgrid.shape[0]))
+    print('Computing inferred rates over a grid...')
+    for ind, tri_ind in enumerate(tqdm(selected_tris)):
+        this_delo = delaunaytor.CPUDelaunayInterpolator()
+        this_delo.triangulate(all_triangulations[tri_ind])
+        log_d2N_inferred[ind] = this_delo.interpolate(grid).reshape(ygrid.shape[0], xgrid.shape[0])
+        kappas_inferred[ind] = this_delo.interpolate_kappas(grid).reshape(ygrid.shape[0], xgrid.shape[0])
+    # temporary fix for kappa extrapolation
+    kappas_inferred[kappas_inferred<kmin]=kmin
+    kappas_inferred[kappas_inferred>kmax]=kmax
+
+    ## Median log rate ##
+    toRate_at_zeval = np.exp([
+        z_log_pdf(zeval, kap)
+        for kap in kappas_inferred
+        ]) *(1+zeval)/(dVc_spline(zeval)*Tobs)
+    log_rate = log_d2N_inferred +np.log(toRate_at_zeval)
+
+
+    fig, axes = plt.subplots(
+                4, 4, figsize=(FULLPAGE_WIDTH, FULLPAGE_WIDTH * 1.1),
+                sharex="col", #constrained_layout=True
+            )
+    fig.subplots_adjust(wspace=0.1, hspace=0.1)
+
+    cmap = plt.get_cmap('magma')
+    norm = mpl.colors.Normalize(vmin=-20, vmax=0)
+
+    names = ['m1', 'q', 'chieff', 'z']
+    for i, yname in enumerate(names):
+        for j, xname in enumerate(names):
+            ax = axes[i, j]
+            if j > i:
+                ax.axis("off")
+                continue
+    ## M1 marginal ##
+    ax = axes[0,0]
+    LVK_m1_grid, LVK_Rm1 = LVK_results.get_rates_on_grids('mass_1')
+    LVK_m1_grid = np.asarray(LVK_m1_grid[0]).reshape(-1)
+    LVK_Rm1 = LVK_Rm1* (1 + zeval) ** np.asarray(LVK_lamb).reshape(-1, 1)
+    lower, upper = np.percentile(LVK_Rm1, [5, 95], axis=0)
+    ax.plot(LVK_m1_grid, np.median(LVK_Rm1, axis=0), color=LVK_color)
+    ax.fill_between(LVK_m1_grid, lower, upper,
+                    color=LVK_color, alpha=0.3
+                    )
+    dRdm1 = np.sum(np.exp(log_rate) *dq, axis=1)
+    low_inf = np.quantile(dRdm1, 0.05, axis=0)
+    median_inf = np.quantile(dRdm1, 0.5, axis=0)
+    high_inf = np.quantile(dRdm1, 0.95, axis=0)
+    ax.plot(xgrid, median_inf, color=Delaunay_color)
+    ax.fill_between(xgrid, low_inf, high_inf,
+                    color=Delaunay_color, alpha=0.2,
+                    )
+
+    ax.set_xlim(3,150)
+    ax.set_xscale('log')
+    ax.set_ylabel(r"$ {\rm d}\mathcal{R}/{\rm d} m_1 |_{z=0.2}$"+'\n'+r"$[{\rm Gpc}^{-3} {\rm yr}^{-1} {\rm M}_{\odot}^{-1}]$")
+    ax.set_ylim(1e-4, 20)
+    ax.set_yscale('log')
+    ax.yaxis.set_tick_params(labelright=True)
+    ax.yaxis.tick_right()
+    ax.yaxis.set_label_position("right")
+    ax.set_box_aspect(1)
+
+
+    ## M1-Q ##
+    ax = axes[1,0]
+    median = np.quantile(log_rate, 0.5, axis=0)
+    #median = np.quantile(np.exp(log_rate), 0.5, axis=0)
+    #median = np.log(median /np.max(median))
+    print(median.min(), median.max())
+    c = ax.pcolormesh(xgrid, ygrid, median,
+                      cmap=cmap,
+                      #norm=norm,
+                      )
+    #c = ax.contourf(xgrid, ygrid, median, 
+    #                levels=20, cmap=cmap,
+    #                )
+    c.set_edgecolor("face")
+    ax.set_xlim(3,150)
+    ax.set_xscale('log')
+    ax.set_ylabel(r"$q$")
+    ax.set_ylim(0,1)
+    ax.set_box_aspect(1)
+
+
+    ## Q marginal ##
+    ax = axes[1,1]
+    LVK_q_grid, LVK_Rq = LVK_results.get_rates_on_grids('mass_ratio')
+    LVK_q_grid = np.asarray(LVK_q_grid[0]).reshape(-1)
+    LVK_Rq = LVK_Rq* (1 + zeval) ** np.asarray(LVK_lamb).reshape(-1, 1)
+    lower, upper = np.percentile(LVK_Rq, [5, 95], axis=0)
+    ax.plot(LVK_q_grid, np.median(LVK_Rq, axis=0), color=LVK_color)
+    ax.fill_between(LVK_q_grid, lower, upper,
+                    color=LVK_color, alpha=0.3
+                    )
+    dRdq = np.sum(np.exp(log_rate) *dm1, axis=2)
+    low_inf = np.quantile(dRdq, 0.05, axis=0)
+    median_inf = np.quantile(dRdq, 0.5, axis=0)
+    high_inf = np.quantile(dRdq, 0.95, axis=0)
+    ax.plot(ygrid, median_inf, color=Delaunay_color)
+    ax.fill_between(ygrid, low_inf, high_inf,
+                    color=Delaunay_color, alpha=0.2,
+                    )
+    ax.set_xlim(0,1)
+    ax.set_ylabel(r"${\rm d}\mathcal{R}/{\rm d}q|_{z=0.2}$"+'\n'+r"$[{\rm Gpc}^{-3} {\rm yr}^{-1}]$")
+    ax.set_ylim(0.11,500)
+    ax.set_yscale('log')
+    ax.yaxis.set_tick_params(labelright=True)
+    ax.yaxis.tick_right()
+    ax.yaxis.set_label_position("right")
+    ax.set_box_aspect(1)
+
+    
+    ## M1-Chi_eff ##
+    ax = axes[2,0]
+
+    ax.set_xlim(3,150)
+    ax.set_xscale('log')
+    ax.tick_params(axis="y", labelleft=0 == 0)
+    ax.set_ylabel(r"$\chi_{\rm eff}$")
+    ax.set_ylim(-0.6,0.6)
+    ax.set_box_aspect(1)
+
+
+    ## Q-Chi_eff ##
+    ax = axes[2,1]
+
+    ax.set_xlim(0,1)
+    ax.set_ylim(-0.6,0.6)
+    ax.tick_params(axis="y", labelleft=1==0)
+    ax.set_box_aspect(1)
+
+
+    ## Chi_eff marginal ##
+    ax = axes[2,2]
+    LVK_chi_grid, LVK_Rchi = LVK_spin_results.get_rates_on_grids('chi_eff')
+    LVK_chi_grid = np.asarray(LVK_chi_grid[0]).reshape(-1)
+    LVK_Rchi = LVK_Rchi *np.asarray(LVK_spin_rate).reshape(-1, 1) *(1 + zeval) ** np.asarray(LVK_spin_kappa).reshape(-1, 1)
+    lower, upper = np.percentile(LVK_Rchi, [5, 95], axis=0)
+    ax.plot(LVK_chi_grid, np.median(LVK_Rchi, axis=0), color=LVK_color)
+    ax.fill_between(LVK_chi_grid, lower, upper,
+                    color=LVK_color, alpha=0.3
+                    )
+
+    ax.set_xlim(0,1)
+    ax.set_ylabel(r"${\rm d}\mathcal{R}/{\rm d}\chi_{\rm eff}|_{z=0.2}$"+'\n'+r"$[{\rm Gpc}^{-3} {\rm yr}^{-1}]$")
+    ax.set_ylim(0.01,230)
+    ax.tick_params(axis="y", labelleft=2 == 0)
+    ax.yaxis.set_tick_params(labelright=True)
+    ax.yaxis.tick_right()
+    ax.yaxis.set_label_position("right")
+    ax.set_box_aspect(1)
+
+
+    ## M1-Z ##
+    ax = axes[3,0]
+    z_plot = np.linspace(0.01, z_max, 150)
+    norms = norms_spline(kappas_inferred)
+    dRzdm1 = np.array([
+        np.sum(np.exp(log_d2N_inferred) *(1+z)**kappas_inferred /norms *dq, axis=1) /Tobs
+        for z in tqdm(z_plot)
+    ])
+    median = np.quantile(np.log(dRzdm1), 0.5, axis=1)
+    #median = np.quantile(dRzdm1, 0.5, axis=1)
+    #median = np.log(median /np.max(median))
+    print(median.min(), median.max())
+    c = ax.pcolormesh(xgrid, z_plot, median,
+                      cmap=cmap,
+                      #norm=norm,
+                      )
+    c.set_edgecolor("face")
+    ax.set_xlabel(r"$m_1\ [\mathrm{M}_\odot]$")
+    ax.set_xlim(3,150)
+    ax.set_xscale('log')
+    ax.set_ylabel(r"$z$")
+    ax.set_ylim(0.01,1.5)
+    ax.set_box_aspect(1)
+
+
+    ## Q-Z ##
+    ax = axes[3,1]
+    dRzdq = np.array([
+        np.sum(np.exp(log_d2N_inferred) *(1+z)**kappas_inferred /norms *dm1, axis=2) /Tobs
+        for z in tqdm(z_plot)
+    ])
+    median = np.quantile(np.log(dRzdq), 0.5, axis=1)
+    #median = np.quantile(dRzdq, 0.5, axis=1)
+    #median = np.log(median /np.max(median))
+    print(median.min(), median.max())
+    c = ax.pcolormesh(ygrid, z_plot, median,
+                      cmap=cmap,
+                      #norm=norm,
+                      )
+    c.set_edgecolor("face")
+    ax.set_xlabel(r"$q$")
+    ax.set_xlim(0,1)
+    ax.set_ylim(0.01,1.5)
+    ax.tick_params(axis="y", labelleft=1==0)
+    ax.set_box_aspect(1)
+
+
+    ## Chi_eff-Z ##
+    ax = axes[3,2]
+
+    ax.set_xlabel(r"$\chi_\mathrm{eff}$")
+    ax.set_xlim(-0.6,0.6)
+    ax.set_ylim(0.01,1.5)
+    ax.tick_params(axis="y", labelleft=2==0)
+    ax.set_box_aspect(1)
+
+
+    ## R(z) ##
+    ax = axes[3,3]
+    LVK_z_grid, LVK_Rz = LVK_results.get_rates_on_grids('redshift')
+    LVK_z_grid = np.asarray(LVK_z_grid[0]).reshape(-1)
+    lower, upper = np.percentile(LVK_Rz, [5, 95], axis=0)
+    ax.plot(LVK_z_grid, np.median(LVK_Rz, axis=0), color=LVK_color)
+    ax.fill_between(LVK_z_grid, lower, upper,
+                    color=LVK_color, alpha=0.3
+                    )
+    Rz = (np.sum(dRzdm1 *dm1, axis=2)).T
+    low_Rz = np.quantile(Rz, 0.05, axis=0)
+    median_Rz = np.quantile(Rz, 0.5, axis=0)
+    high_Rz = np.quantile(Rz, 0.95, axis=0)
+    ax.plot(z_plot, median_Rz, color=Delaunay_color)
+    ax.fill_between(z_plot, low_Rz, high_Rz,
+                    color=Delaunay_color, alpha=0.2,
+                    )
+    ax.set_xlabel(r"$z$")
+    ax.set_xlim(0.01,1.5)
+    ax.set_ylabel(r"${\cal R}(z)\,[\mathrm{Gpc}^{-3}\,\mathrm{yr}^{-1}]$")
+    ax.set_ylim(10,1000)
+    ax.tick_params(axis="y", labelleft=3 == 0)
+    ax.yaxis.set_tick_params(labelright=True)
+    ax.yaxis.tick_right()
+    ax.yaxis.set_label_position("right")
+    ax.set_yscale('log')
+    ax.set_box_aspect(1)
+
+
+
+    for k in (1, 2):
+        axes[k, k].set_in_layout(False)
+
+    cax = fig.add_axes((0.85, 0.40, 0.02, 0.40))
+    bar = fig.colorbar(c, cax=cax, orientation="vertical")
+    bar.set_label(r"${\rm ln}({\rm d}^2\mathcal{R}/{\rm d}\theta_1{\rm d}\theta_2)$")
+    bar.set_ticks([])
+    #bar.set_label(r"${\rm ln}({\rm d}^2\mathcal{R}/{\rm d}\theta_1{\rm d}\theta_2 /{\rm max} {\rm d}^2\mathcal{R}/{\rm d}\theta_1{\rm d}\theta_2)$")
+    bar.ax.grid(False)
+    handles = [
+        Line2D([], [], color=LVK_color, linewidth=5,
+               label=r"\textsc{Default BBH-6}"),
+        Line2D([], [], color=Delaunay_color, linewidth=5,
+               label=r"$\Delta(m_1,q)\times\Delta(\kappa)$"),
+    #    Line2D([], [], color="white", label="(Different models in each panel)", lw=5),
+    ]
+    fig.legend(handles=handles, loc="upper right", bbox_to_anchor=(0.8, 0.85),
+               framealpha=0)
+
+    fig.canvas.draw()
+    for k in (1, 2):
+        col = axes[3, k].get_position()
+        row = axes[k, 0].get_position()
+        axes[k, k].set_position([col.x0, row.y0, col.width, row.height])
+
+
 
 ##################################################################
 ### Run it!
@@ -625,7 +935,6 @@ if __name__ == "__main__":
 
     work_dir = './'
     data_dir = os.path.join(work_dir,'data')
-    outdir_dir = os.path.join(work_dir,'results')
     plot_dir = os.path.join(work_dir,'plots')
 
     # Define command line options
@@ -769,7 +1078,8 @@ if __name__ == "__main__":
     #                 plot_filename=plot_filename,
     #                 )
 
-    # Plot the estimated number of events
+    # Compute differential merger rate on a grid
+    """
     m1_grid = np.linspace(m1_min, m1_max, 148)
     q_grid = np.linspace(q_min, q_max, 101)
     X, Y = np.meshgrid(m1_grid, q_grid)
@@ -804,6 +1114,16 @@ if __name__ == "__main__":
                    xgrid=m1_grid, ygrid=q_grid, Tobs=Tobs,
                    priors=triangulations_prior, 
                    plot_filename=plot_filename)
+    """
+
+    triangulations = np.array(all_triangulations, dtype='object')[selected_tris]
+    #m1_grid = np.linspace(m1_min, m1_max, 148)
+    m1_grid = np.logspace(np.log10(m1_min), np.log10(m1_max), 148)
+    q_grid = np.linspace(q_min, q_max, 101)
+    plot_corner(triangulations=triangulations, zeval=0.2,
+                xgrid=m1_grid, ygrid=q_grid,
+                kmin=args.kmin, kmax=args.kmax,
+                plot_filename=plot_filename)
 
 
     if args.show_plots:
